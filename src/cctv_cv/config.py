@@ -1,0 +1,159 @@
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from pathlib import Path
+from urllib.parse import quote, urlsplit, urlunsplit
+
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_TPLINK_ENV_PATH = Path("/home/radxa/yuyang/test/tp-link/.env")
+DEFAULT_MODEL_URL = (
+    "https://media.githubusercontent.com/media/opencv/opencv_zoo/main/"
+    "models/object_detection_yolox/object_detection_yolox_2022nov_int8bq.onnx"
+)
+
+
+def load_env_file(path: Path) -> dict[str, str]:
+    values: dict[str, str] = {}
+    if not path.exists():
+        return values
+    for raw_line in path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        values[key.strip()] = value.strip()
+    return values
+
+
+def mask_secret_url(url: str) -> str:
+    if not url:
+        return ""
+    parts = urlsplit(url)
+    if "@" not in parts.netloc:
+        return url
+    creds, host = parts.netloc.split("@", 1)
+    if ":" not in creds:
+        return url
+    user = creds.split(":", 1)[0]
+    return urlunsplit((parts.scheme, f"{user}:***@{host}", parts.path, parts.query, parts.fragment))
+
+
+def build_rtsp_url(env: dict[str, str]) -> str:
+    if env.get("CCTV_SOURCE_URL"):
+        return env["CCTV_SOURCE_URL"]
+
+    camera_ip = env.get("TPLINK_CAMERA_IP", "192.168.1.60")
+    username = env.get("TPLINK_CAMERA_USERNAME", "admin")
+    password = env.get("TPLINK_CAMERA_PASSWORD", "")
+    rtsp_path = env.get("TPLINK_CAMERA_RTSP_PATH", "stream1").lstrip("/")
+
+    safe_user = quote(username, safe="")
+    safe_pass = quote(password, safe="")
+    return f"rtsp://{safe_user}:{safe_pass}@{camera_ip}:554/{rtsp_path}"
+
+
+def parse_csv(value: str, default: list[str]) -> list[str]:
+    if not value:
+        return default
+    items = [item.strip() for item in value.split(",")]
+    return [item for item in items if item]
+
+
+def to_int(env: dict[str, str], key: str, default: int) -> int:
+    raw = env.get(key)
+    if raw is None or raw == "":
+        return default
+    return int(raw)
+
+
+def to_float(env: dict[str, str], key: str, default: float) -> float:
+    raw = env.get(key)
+    if raw is None or raw == "":
+        return default
+    return float(raw)
+
+
+@dataclass(slots=True)
+class Settings:
+    repo_root: Path
+    tp_link_env_path: Path
+    source_url: str
+    masked_source_url: str
+    camera_ip: str
+    server_host: str
+    host: str
+    port: int
+    model_path: Path
+    model_url: str
+    runtime_dir: Path
+    snapshot_dir: Path
+    db_path: Path
+    detect_classes: list[str]
+    confidence_threshold: float
+    nms_threshold: float
+    object_threshold: float
+    active_detect_interval_ms: int
+    idle_detect_interval_ms: int
+    motion_threshold: float
+    max_track_misses: int
+    track_iou_threshold: float
+    max_trail_points: int
+    max_frame_width: int
+    jpeg_quality: int
+    snapshot_cooldown_seconds: int
+
+    @classmethod
+    def from_env(cls) -> "Settings":
+        repo_env = load_env_file(REPO_ROOT / ".env")
+        explicit_tp_link_env = (
+            os.environ.get("TPLINK_ENV_PATH")
+            or repo_env.get("TPLINK_ENV_PATH")
+            or str(DEFAULT_TPLINK_ENV_PATH)
+        )
+        tp_link_env_path = Path(explicit_tp_link_env).expanduser()
+        tp_link_env = load_env_file(tp_link_env_path)
+
+        env: dict[str, str] = {}
+        env.update(tp_link_env)
+        env.update(repo_env)
+        env.update(os.environ)
+
+        runtime_dir = REPO_ROOT / "runtime"
+        snapshot_dir = runtime_dir / "snapshots"
+        db_path = runtime_dir / "events.db"
+        model_path = (REPO_ROOT / env.get("CCTV_MODEL_PATH", "models/object_detection_yolox_2022nov_int8bq.onnx")).resolve()
+
+        source_url = build_rtsp_url(env)
+        return cls(
+            repo_root=REPO_ROOT,
+            tp_link_env_path=tp_link_env_path,
+            source_url=source_url,
+            masked_source_url=mask_secret_url(source_url),
+            camera_ip=env.get("TPLINK_CAMERA_IP", "192.168.1.60"),
+            server_host=env.get("TPLINK_LOCAL_HOST", "192.168.1.241:8888"),
+            host=env.get("CCTV_HOST", "0.0.0.0"),
+            port=to_int(env, "CCTV_PORT", 18100),
+            model_path=model_path,
+            model_url=env.get("CCTV_MODEL_URL", DEFAULT_MODEL_URL),
+            runtime_dir=runtime_dir,
+            snapshot_dir=snapshot_dir,
+            db_path=db_path,
+            detect_classes=parse_csv(
+                env.get("CCTV_DETECT_CLASSES", ""),
+                ["person", "bicycle", "car", "motorcycle", "bus", "truck"],
+            ),
+            confidence_threshold=to_float(env, "CCTV_CONFIDENCE", 0.45),
+            nms_threshold=to_float(env, "CCTV_NMS_THRESHOLD", 0.45),
+            object_threshold=to_float(env, "CCTV_OBJECT_THRESHOLD", 0.45),
+            active_detect_interval_ms=to_int(env, "CCTV_ACTIVE_DETECT_INTERVAL_MS", 300),
+            idle_detect_interval_ms=to_int(env, "CCTV_IDLE_DETECT_INTERVAL_MS", 1200),
+            motion_threshold=to_float(env, "CCTV_MOTION_THRESHOLD", 0.012),
+            max_track_misses=to_int(env, "CCTV_MAX_TRACK_MISSES", 8),
+            track_iou_threshold=to_float(env, "CCTV_TRACK_IOU_THRESHOLD", 0.2),
+            max_trail_points=to_int(env, "CCTV_MAX_TRAIL_POINTS", 32),
+            max_frame_width=to_int(env, "CCTV_MAX_FRAME_WIDTH", 1280),
+            jpeg_quality=to_int(env, "CCTV_JPEG_QUALITY", 82),
+            snapshot_cooldown_seconds=to_int(env, "CCTV_SNAPSHOT_COOLDOWN_SECONDS", 12),
+        )

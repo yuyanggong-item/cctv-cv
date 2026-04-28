@@ -1,0 +1,143 @@
+const sourceState = document.getElementById("sourceState");
+const modelState = document.getElementById("modelState");
+const sourceUrl = document.getElementById("sourceUrl");
+const cameraIp = document.getElementById("cameraIp");
+const serverHost = document.getElementById("serverHost");
+const fpsValue = document.getElementById("fpsValue");
+const inferValue = document.getElementById("inferValue");
+const motionValue = document.getElementById("motionValue");
+const framesValue = document.getElementById("framesValue");
+const errorText = document.getElementById("errorText");
+const tracksList = document.getElementById("tracksList");
+const eventsList = document.getElementById("eventsList");
+const trackCount = document.getElementById("trackCount");
+const segmentationToggle = document.getElementById("segmentationToggle");
+const maskValue = document.getElementById("maskValue");
+
+let pendingToggle = false;
+
+function fmt(value, digits = 1) {
+  return Number(value || 0).toFixed(digits);
+}
+
+function formatTime(value) {
+  if (!value) {
+    return "-";
+  }
+  return new Date(value * 1000).toLocaleTimeString();
+}
+
+function renderTracks(tracks) {
+  trackCount.textContent = String(tracks.length);
+  if (!tracks.length) {
+    tracksList.innerHTML = '<div class="track-card"><strong>No active tracks</strong><div class="track-meta"><span>Waiting for detections</span></div></div>';
+    return;
+  }
+
+  tracksList.innerHTML = tracks
+    .map((track) => {
+      return `
+        <div class="track-card">
+          <strong>${track.label} #${track.track_id}</strong>
+          <div class="track-meta">
+            <span>score ${fmt(track.score * 100, 0)}%</span>
+            <span>age ${fmt(track.age_s, 1)}s</span>
+            <span>speed ${fmt(track.speed_px_s, 0)} px/s</span>
+            <span>distance ${fmt(track.distance_px, 0)} px</span>
+            <span>${track.segmented ? "mask ready" : "box only"}</span>
+          </div>
+        </div>
+      `;
+    })
+    .join("");
+}
+
+function renderEvents(items) {
+  if (!items.length) {
+    eventsList.innerHTML = '<div class="event-row"><strong>No events yet</strong><div class="event-meta"><span>Track start and end events will appear here.</span></div></div>';
+    return;
+  }
+
+  eventsList.innerHTML = items
+    .map((event) => {
+      const image = event.snapshot_path
+        ? `<img src="${event.snapshot_path}" alt="Snapshot for track ${event.track_id}" />`
+        : "";
+      return `
+        <div class="event-row">
+          <strong>${event.event_type} · ${event.label} #${event.track_id}</strong>
+          <div class="event-meta">
+            <span>${new Date(event.created_at).toLocaleString()}</span>
+            <span>score ${fmt(event.score * 100, 0)}%</span>
+            <span>duration ${fmt(event.duration_s, 1)}s</span>
+            <span>speed ${fmt(event.speed_px_s, 0)} px/s</span>
+          </div>
+          ${image}
+        </div>
+      `;
+    })
+    .join("");
+}
+
+async function loadStatus() {
+  const response = await fetch("/api/status", { cache: "no-store" });
+  const payload = await response.json();
+
+  sourceState.textContent = payload.source_state;
+  modelState.textContent = payload.model_state;
+  sourceUrl.textContent = payload.source_url;
+  cameraIp.textContent = payload.camera_ip;
+  serverHost.textContent = payload.server_host;
+  fpsValue.textContent = fmt(payload.fps, 1);
+  inferValue.textContent = `${fmt(payload.inference_ms, 1)} ms`;
+  motionValue.textContent = fmt(payload.motion_ratio, 3);
+  framesValue.textContent = String(payload.frames_processed);
+  maskValue.textContent = payload.segmentation_enabled ? "On" : "Off";
+  errorText.textContent = payload.last_error || "";
+  if (!pendingToggle) {
+    segmentationToggle.checked = Boolean(payload.segmentation_enabled);
+  }
+
+  renderTracks(payload.active_tracks || []);
+}
+
+async function loadEvents() {
+  const response = await fetch("/api/events?limit=20", { cache: "no-store" });
+  const payload = await response.json();
+  renderEvents(payload.items || []);
+}
+
+async function refresh() {
+  try {
+    await Promise.all([loadStatus(), loadEvents()]);
+  } catch (error) {
+    errorText.textContent = String(error);
+  }
+}
+
+async function setSegmentation(enabled) {
+  pendingToggle = true;
+  try {
+    const response = await fetch("/api/settings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ segmentation_enabled: enabled }),
+    });
+    const payload = await response.json();
+    segmentationToggle.checked = Boolean(payload.segmentation_enabled);
+    maskValue.textContent = payload.segmentation_enabled ? "On" : "Off";
+    renderTracks(payload.active_tracks || []);
+  } catch (error) {
+    errorText.textContent = String(error);
+    segmentationToggle.checked = !enabled;
+  } finally {
+    pendingToggle = false;
+  }
+}
+
+segmentationToggle.addEventListener("change", (event) => {
+  setSegmentation(event.target.checked);
+});
+
+refresh();
+setInterval(refresh, 1000);
