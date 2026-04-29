@@ -9,6 +9,16 @@ from pathlib import Path
 from typing import Iterator
 from urllib.request import urlopen
 
+# Prevent OpenCV/FFmpeg stream logs from blocking the service when stdout/stderr
+# are attached to an interactive TTY or slow log sink.
+os.environ.setdefault("OPENCV_LOG_LEVEL", "OFF")
+os.environ.setdefault("OPENCV_VIDEOIO_DEBUG", "0")
+os.environ.setdefault("OPENCV_VIDEOCAPTURE_DEBUG", "0")
+os.environ.setdefault("OPENCV_FFMPEG_DEBUG", "0")
+os.environ.setdefault("OPENCV_FFMPEG_LOGLEVEL", "-8")
+os.environ.setdefault("OPENCV_FFMPEG_SKIP_LOG_CALLBACK", "0")
+os.environ.setdefault("OPENCV_FOR_THREADS_NUM", "1")
+
 import cv2
 import numpy as np
 
@@ -31,6 +41,9 @@ PALETTE = [
     (69, 184, 132),
     (0, 170, 255),
 ]
+
+if hasattr(cv2, "setNumThreads"):
+    cv2.setNumThreads(1)
 
 
 @dataclass(slots=True)

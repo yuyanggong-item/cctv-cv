@@ -37,6 +37,14 @@ uv pip install -e '.[dev]'
 uv run uvicorn cctv_cv.main:app --host 0.0.0.0 --port 18100
 ```
 
+Preferred long-running launch:
+
+```bash
+scripts/server_ctl.sh start
+scripts/server_ctl.sh status
+scripts/server_ctl.sh tail
+```
+
 Open:
 
 - `http://127.0.0.1:18100/`
@@ -53,6 +61,7 @@ Open:
 - The MJPEG stream is rendered with boxes, track IDs, speed estimates, and trail lines.
 - Segmentation can be toggled live from the frontend. When enabled, the server overlays cached object masks on the MJPEG stream and temporarily expands the visible classes to include demo objects like `chair`, `dining table`, `laptop`, `book`, and `cell phone`.
 - Motion cells are drawn with simple frame differencing. Tune `CCTV_MOTION_CELL_SIZE`, `CCTV_MOTION_CELL_MIN_RATIO`, and `CCTV_MOTION_BINARY_THRESHOLD` to trade off noise, sensitivity, and cost.
+- For unattended use, run the service through `scripts/server_ctl.sh` so stdout/stderr are redirected to `runtime/uvicorn.log` instead of an interactive terminal. This avoids RTSP/FFmpeg log backpressure wedging the API.
 
 ## System Shape
 
