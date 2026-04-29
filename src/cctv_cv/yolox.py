@@ -47,7 +47,7 @@ class YoloXDetector:
         self.net = cv2.dnn.readNet(self.model_path)
         self.net.setPreferableBackend(cv2.dnn.DNN_BACKEND_OPENCV)
         self.net.setPreferableTarget(cv2.dnn.DNN_TARGET_CPU)
-        self.keep_labels = set(detect_classes)
+        self.default_labels = set(detect_classes)
         self.grids, self.expanded_strides = self._generate_anchors()
 
     def _generate_anchors(self) -> tuple[np.ndarray, np.ndarray]:
@@ -68,7 +68,13 @@ class YoloXDetector:
         blob = np.transpose(padded, (2, 0, 1))[np.newaxis, :, :, :]
         return blob, ratio
 
-    def _postprocess(self, outputs: np.ndarray, ratio: float, frame_shape: tuple[int, int, int]) -> list[Detection]:
+    def _postprocess(
+        self,
+        outputs: np.ndarray,
+        ratio: float,
+        frame_shape: tuple[int, int, int],
+        allowed_labels: set[str],
+    ) -> list[Detection]:
         dets = outputs[0]
         dets[:, :2] = (dets[:, :2] + self.grids) * self.expanded_strides
         dets[:, 2:4] = np.exp(dets[:, 2:4]) * self.expanded_strides
@@ -103,7 +109,7 @@ class YoloXDetector:
                 continue
             class_id = int(class_ids[index])
             label = COCO_CLASSES[class_id]
-            if label not in self.keep_labels:
+            if label not in allowed_labels:
                 continue
             x0, y0, w_box, h_box = boxes_xywh[index] / ratio
             x1 = float(max(0.0, min(width, x0)))
@@ -124,11 +130,12 @@ class YoloXDetector:
             )
         return detections
 
-    def infer(self, frame: np.ndarray) -> InferenceResult:
+    def infer(self, frame: np.ndarray, allowed_labels: set[str] | None = None) -> InferenceResult:
         blob, ratio = self._preprocess(frame)
         start = time.perf_counter()
         self.net.setInput(blob)
         outputs = self.net.forward(self.net.getUnconnectedOutLayersNames())
         inference_ms = (time.perf_counter() - start) * 1000.0
-        detections = self._postprocess(outputs[0], ratio, frame.shape)
+        labels = allowed_labels or self.default_labels
+        detections = self._postprocess(outputs[0], ratio, frame.shape, labels)
         return InferenceResult(detections=detections, inference_ms=inference_ms)

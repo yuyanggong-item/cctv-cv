@@ -14,7 +14,8 @@ By default the app reuses `~/yuyang/test/tp-link/.env`, builds the direct RTSP U
 
 - reads the direct camera feed from `192.168.1.60`
 - runs object detection on sampled frames with OpenCV DNN
-- optionally extracts per-object foreground masks for the frontend overlay
+- optionally expands into indoor demo classes for per-object foreground masks on the frontend
+- draws simple CV2 motion cells so local scene movement is visible even without detector hits
 - maintains stable track IDs with motion trails
 - stores start/end events in `runtime/events.db`
 - saves evidence frames in `runtime/snapshots/`
@@ -50,7 +51,8 @@ Open:
 - If `CCTV_SOURCE_URL` is unset, the app derives RTSP from the TP-Link env file.
 - The detector uses `models/object_detection_yolox_2022nov_int8bq.onnx` by default.
 - The MJPEG stream is rendered with boxes, track IDs, speed estimates, and trail lines.
-- Segmentation can be toggled live from the frontend. When enabled, the server overlays cached object masks on the MJPEG stream.
+- Segmentation can be toggled live from the frontend. When enabled, the server overlays cached object masks on the MJPEG stream and temporarily expands the visible classes to include demo objects like `chair`, `dining table`, `laptop`, `book`, and `cell phone`.
+- Motion cells are drawn with simple frame differencing. Tune `CCTV_MOTION_CELL_SIZE`, `CCTV_MOTION_CELL_MIN_RATIO`, and `CCTV_MOTION_BINARY_THRESHOLD` to trade off noise, sensitivity, and cost.
 
 ## System Shape
 

@@ -42,11 +42,18 @@
           <section class="panel">
             <div class="panel-head">
               <h2>Runtime</h2>
-              <label class="switch">
-                <input id="segmentationToggle" type="checkbox" />
-                <span class="switch-track"></span>
-                <span class="switch-label">Segmentation</span>
-              </label>
+              <div class="switches">
+                <label class="switch">
+                  <input id="motionToggle" type="checkbox" />
+                  <span class="switch-track"></span>
+                  <span class="switch-label">Motion Boxes</span>
+                </label>
+                <label class="switch">
+                  <input id="segmentationToggle" type="checkbox" />
+                  <span class="switch-track"></span>
+                  <span class="switch-label">Segmentation</span>
+                </label>
+              </div>
             </div>
             <div class="metric-grid">
               <div>
@@ -68,6 +75,14 @@
               <div>
                 <span class="label">Masks</span>
                 <strong id="maskValue">Off</strong>
+              </div>
+              <div>
+                <span class="label">Motion Cells</span>
+                <strong id="motionBoxesValue">0</strong>
+              </div>
+              <div>
+                <span class="label">Cell Size</span>
+                <strong id="motionCellSizeValue">-</strong>
               </div>
             </div>
             <p id="errorText" class="error-text"></p>

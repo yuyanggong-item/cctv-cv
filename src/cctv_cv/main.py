@@ -31,7 +31,8 @@ app.mount("/artifacts", StaticFiles(directory=settings.runtime_dir), name="artif
 
 
 class SettingsUpdate(BaseModel):
-    segmentation_enabled: bool
+    segmentation_enabled: bool | None = None
+    motion_boxes_enabled: bool | None = None
 
 
 @app.get("/", response_class=FileResponse)
@@ -53,7 +54,10 @@ async def status() -> JSONResponse:
 
 @app.post("/api/settings")
 async def update_settings(payload: SettingsUpdate) -> JSONResponse:
-    service.set_segmentation_enabled(payload.segmentation_enabled)
+    if payload.segmentation_enabled is not None:
+        service.set_segmentation_enabled(payload.segmentation_enabled)
+    if payload.motion_boxes_enabled is not None:
+        service.set_motion_boxes_enabled(payload.motion_boxes_enabled)
     return JSONResponse(service.status_payload())
 
 

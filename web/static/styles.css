@@ -40,6 +40,13 @@ body {
   align-items: center;
 }
 
+.switches {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px 14px;
+}
+
 .topbar,
 .panel-head {
   justify-content: space-between;
@@ -260,5 +267,9 @@ h1 {
   .metric-grid,
   .topbar {
     display: grid;
+  }
+
+  .switches {
+    justify-content: start;
   }
 }

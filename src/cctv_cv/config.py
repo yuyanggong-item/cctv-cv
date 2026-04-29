@@ -12,6 +12,20 @@ DEFAULT_MODEL_URL = (
     "https://media.githubusercontent.com/media/opencv/opencv_zoo/main/"
     "models/object_detection_yolox/object_detection_yolox_2022nov_int8bq.onnx"
 )
+DEFAULT_DETECT_CLASSES = ["person", "bicycle", "car", "motorcycle", "bus", "truck"]
+DEFAULT_SEGMENT_CLASSES = [
+    "chair",
+    "couch",
+    "dining table",
+    "laptop",
+    "book",
+    "cell phone",
+    "mouse",
+    "keyboard",
+    "remote",
+    "cup",
+    "bottle",
+]
 
 
 def load_env_file(path: Path) -> dict[str, str]:
@@ -75,6 +89,13 @@ def to_float(env: dict[str, str], key: str, default: float) -> float:
     return float(raw)
 
 
+def to_bool(env: dict[str, str], key: str, default: bool) -> bool:
+    raw = env.get(key)
+    if raw is None or raw == "":
+        return default
+    return raw.strip().lower() in {"1", "true", "yes", "on"}
+
+
 @dataclass(slots=True)
 class Settings:
     repo_root: Path
@@ -91,18 +112,37 @@ class Settings:
     snapshot_dir: Path
     db_path: Path
     detect_classes: list[str]
+    segment_classes: list[str]
     confidence_threshold: float
     nms_threshold: float
     object_threshold: float
+    segment_max_detections: int
     active_detect_interval_ms: int
     idle_detect_interval_ms: int
     motion_threshold: float
+    motion_boxes_enabled: bool
+    motion_cell_size: int
+    motion_cell_min_ratio: float
+    motion_binary_threshold: int
+    motion_max_boxes: int
     max_track_misses: int
     track_iou_threshold: float
     max_trail_points: int
     max_frame_width: int
     jpeg_quality: int
     snapshot_cooldown_seconds: int
+
+    def detect_class_set(self) -> set[str]:
+        return set(self.detect_classes)
+
+    def segment_class_set(self) -> set[str]:
+        return set(self.segment_classes)
+
+    def active_class_set(self, segmentation_enabled: bool) -> set[str]:
+        labels = self.detect_class_set()
+        if segmentation_enabled:
+            labels |= self.segment_class_set()
+        return labels
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -142,14 +182,24 @@ class Settings:
             db_path=db_path,
             detect_classes=parse_csv(
                 env.get("CCTV_DETECT_CLASSES", ""),
-                ["person", "bicycle", "car", "motorcycle", "bus", "truck"],
+                DEFAULT_DETECT_CLASSES,
+            ),
+            segment_classes=parse_csv(
+                env.get("CCTV_SEGMENT_CLASSES", ""),
+                DEFAULT_SEGMENT_CLASSES,
             ),
             confidence_threshold=to_float(env, "CCTV_CONFIDENCE", 0.45),
             nms_threshold=to_float(env, "CCTV_NMS_THRESHOLD", 0.45),
             object_threshold=to_float(env, "CCTV_OBJECT_THRESHOLD", 0.45),
+            segment_max_detections=to_int(env, "CCTV_SEGMENT_MAX_DETECTIONS", 12),
             active_detect_interval_ms=to_int(env, "CCTV_ACTIVE_DETECT_INTERVAL_MS", 300),
             idle_detect_interval_ms=to_int(env, "CCTV_IDLE_DETECT_INTERVAL_MS", 1200),
             motion_threshold=to_float(env, "CCTV_MOTION_THRESHOLD", 0.012),
+            motion_boxes_enabled=to_bool(env, "CCTV_MOTION_BOXES_ENABLED", True),
+            motion_cell_size=to_int(env, "CCTV_MOTION_CELL_SIZE", 48),
+            motion_cell_min_ratio=to_float(env, "CCTV_MOTION_CELL_MIN_RATIO", 0.08),
+            motion_binary_threshold=to_int(env, "CCTV_MOTION_BINARY_THRESHOLD", 18),
+            motion_max_boxes=to_int(env, "CCTV_MOTION_MAX_BOXES", 24),
             max_track_misses=to_int(env, "CCTV_MAX_TRACK_MISSES", 8),
             track_iou_threshold=to_float(env, "CCTV_TRACK_IOU_THRESHOLD", 0.2),
             max_trail_points=to_int(env, "CCTV_MAX_TRAIL_POINTS", 32),

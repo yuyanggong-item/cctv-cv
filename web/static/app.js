@@ -12,7 +12,10 @@ const tracksList = document.getElementById("tracksList");
 const eventsList = document.getElementById("eventsList");
 const trackCount = document.getElementById("trackCount");
 const segmentationToggle = document.getElementById("segmentationToggle");
+const motionToggle = document.getElementById("motionToggle");
 const maskValue = document.getElementById("maskValue");
+const motionBoxesValue = document.getElementById("motionBoxesValue");
+const motionCellSizeValue = document.getElementById("motionCellSizeValue");
 
 let pendingToggle = false;
 
@@ -93,9 +96,12 @@ async function loadStatus() {
   motionValue.textContent = fmt(payload.motion_ratio, 3);
   framesValue.textContent = String(payload.frames_processed);
   maskValue.textContent = payload.segmentation_enabled ? "On" : "Off";
+  motionBoxesValue.textContent = String(payload.motion_box_count || 0);
+  motionCellSizeValue.textContent = `${payload.motion_cell_size || 0}px`;
   errorText.textContent = payload.last_error || "";
   if (!pendingToggle) {
     segmentationToggle.checked = Boolean(payload.segmentation_enabled);
+    motionToggle.checked = Boolean(payload.motion_boxes_enabled);
   }
 
   renderTracks(payload.active_tracks || []);
@@ -115,28 +121,35 @@ async function refresh() {
   }
 }
 
-async function setSegmentation(enabled) {
+async function updateSettings(changes) {
   pendingToggle = true;
   try {
     const response = await fetch("/api/settings", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ segmentation_enabled: enabled }),
+      body: JSON.stringify(changes),
     });
     const payload = await response.json();
     segmentationToggle.checked = Boolean(payload.segmentation_enabled);
+    motionToggle.checked = Boolean(payload.motion_boxes_enabled);
     maskValue.textContent = payload.segmentation_enabled ? "On" : "Off";
+    motionBoxesValue.textContent = String(payload.motion_box_count || 0);
+    motionCellSizeValue.textContent = `${payload.motion_cell_size || 0}px`;
     renderTracks(payload.active_tracks || []);
   } catch (error) {
     errorText.textContent = String(error);
-    segmentationToggle.checked = !enabled;
+    await loadStatus();
   } finally {
     pendingToggle = false;
   }
 }
 
 segmentationToggle.addEventListener("change", (event) => {
-  setSegmentation(event.target.checked);
+  updateSettings({ segmentation_enabled: event.target.checked });
+});
+
+motionToggle.addEventListener("change", (event) => {
+  updateSettings({ motion_boxes_enabled: event.target.checked });
 });
 
 refresh();

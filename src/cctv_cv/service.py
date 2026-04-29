@@ -16,6 +16,7 @@ from cctv_cv.config import Settings
 from cctv_cv.domain import Detection
 from cctv_cv.domain import TrackState
 from cctv_cv.event_store import EventStore
+from cctv_cv.motion import MotionBox, analyze_motion
 from cctv_cv.segmentation import extract_polygon
 from cctv_cv.tracker import MultiObjectTracker
 from cctv_cv.yolox import YoloXDetector
@@ -41,9 +42,11 @@ class RuntimeState:
     fps: float = 0.0
     inference_ms: float = 0.0
     motion_ratio: float = 0.0
+    motion_box_count: int = 0
     detection_count: int = 0
     last_frame_at: float = 0.0
     last_detection_at: float = 0.0
+    motion_boxes_enabled: bool = True
     segmentation_enabled: bool = False
     active_tracks: list[dict[str, object]] = field(default_factory=list)
 
@@ -71,19 +74,6 @@ def scale_frame(frame: np.ndarray, max_width: int) -> np.ndarray:
     ratio = max_width / float(width)
     return cv2.resize(frame, (int(width * ratio), int(height * ratio)), interpolation=cv2.INTER_AREA)
 
-
-def measure_motion(frame: np.ndarray, previous_gray: np.ndarray | None) -> tuple[float, np.ndarray]:
-    preview = cv2.resize(frame, (320, 180), interpolation=cv2.INTER_AREA)
-    gray = cv2.cvtColor(preview, cv2.COLOR_BGR2GRAY)
-    blurred = cv2.GaussianBlur(gray, (5, 5), 0)
-    if previous_gray is None:
-        return 1.0, blurred
-    diff = cv2.absdiff(previous_gray, blurred)
-    _, threshold = cv2.threshold(diff, 18, 255, cv2.THRESH_BINARY)
-    ratio = float(cv2.countNonZero(threshold)) / float(threshold.size)
-    return ratio, blurred
-
-
 def track_color(track_id: int) -> tuple[int, int, int]:
     return PALETTE[(track_id - 1) % len(PALETTE)]
 
@@ -108,7 +98,7 @@ class VisionService:
             max_trail_points=settings.max_trail_points,
         )
         self.detector: YoloXDetector | None = None
-        self._state = RuntimeState()
+        self._state = RuntimeState(motion_boxes_enabled=settings.motion_boxes_enabled)
         self._lock = threading.Lock()
         self._frame_lock = threading.Lock()
         self._latest_jpeg = self._encode_frame(render_placeholder("Starting detector service"))
@@ -155,9 +145,11 @@ class VisionService:
                 fps=self._state.fps,
                 inference_ms=self._state.inference_ms,
                 motion_ratio=self._state.motion_ratio,
+                motion_box_count=self._state.motion_box_count,
                 detection_count=self._state.detection_count,
                 last_frame_at=self._state.last_frame_at,
                 last_detection_at=self._state.last_detection_at,
+                motion_boxes_enabled=self._state.motion_boxes_enabled,
                 segmentation_enabled=self._state.segmentation_enabled,
                 active_tracks=list(self._state.active_tracks),
             )
@@ -169,9 +161,11 @@ class VisionService:
             "fps": round(snapshot.fps, 2),
             "inference_ms": round(snapshot.inference_ms, 2),
             "motion_ratio": round(snapshot.motion_ratio, 4),
+            "motion_box_count": snapshot.motion_box_count,
             "detection_count": snapshot.detection_count,
             "last_frame_at": snapshot.last_frame_at,
             "last_detection_at": snapshot.last_detection_at,
+            "motion_boxes_enabled": snapshot.motion_boxes_enabled,
             "segmentation_enabled": snapshot.segmentation_enabled,
             "active_tracks": snapshot.active_tracks,
             "camera_ip": self.settings.camera_ip,
@@ -179,14 +173,34 @@ class VisionService:
             "source_url": self.settings.masked_source_url,
             "tp_link_env_path": str(self.settings.tp_link_env_path),
             "artifacts_path": str(self.settings.runtime_dir),
+            "detect_classes": self.settings.detect_classes,
+            "segment_classes": self.settings.segment_classes,
+            "motion_cell_size": self.settings.motion_cell_size,
+            "motion_cell_min_ratio": round(self.settings.motion_cell_min_ratio, 4),
+            "motion_binary_threshold": self.settings.motion_binary_threshold,
         }
 
     def set_segmentation_enabled(self, enabled: bool) -> None:
         self._set_state(segmentation_enabled=enabled)
+        if not enabled:
+            self._drop_non_primary_tracks()
 
     def segmentation_enabled(self) -> bool:
         with self._lock:
             return self._state.segmentation_enabled
+
+    def set_motion_boxes_enabled(self, enabled: bool) -> None:
+        self._set_state(motion_boxes_enabled=enabled)
+
+    def motion_boxes_enabled(self) -> bool:
+        with self._lock:
+            return self._state.motion_boxes_enabled
+
+    def _drop_non_primary_tracks(self) -> None:
+        allowed = self.settings.detect_class_set()
+        for track_id, track in list(self.tracker.tracks.items()):
+            if track.label not in allowed:
+                del self.tracker.tracks[track_id]
 
     def _set_state(self, **changes: object) -> None:
         with self._lock:
@@ -237,7 +251,17 @@ class VisionService:
                 now_wall = time.time()
                 now_monotonic = time.monotonic()
                 frame = scale_frame(frame, self.settings.max_frame_width)
-                motion_ratio, previous_gray = measure_motion(frame, previous_gray)
+                motion = analyze_motion(
+                    frame=frame,
+                    previous_gray=previous_gray,
+                    cell_size=self.settings.motion_cell_size,
+                    binary_threshold=self.settings.motion_binary_threshold,
+                    min_cell_ratio=self.settings.motion_cell_min_ratio,
+                    max_boxes=self.settings.motion_max_boxes,
+                    emit_boxes=self.motion_boxes_enabled(),
+                )
+                motion_ratio = motion.motion_ratio
+                previous_gray = motion.gray_frame
 
                 has_active_tracks = bool(self.tracker.tracks)
                 detect_interval = self.settings.active_detect_interval_ms / 1000.0
@@ -247,7 +271,8 @@ class VisionService:
                 inference_ms = self._state.inference_ms
                 detection_count = self._state.detection_count
                 if now_monotonic - last_detect_monotonic >= detect_interval:
-                    result = self.detector.infer(frame)
+                    allowed_labels = self.settings.active_class_set(self.segmentation_enabled())
+                    result = self.detector.infer(frame, allowed_labels=allowed_labels)
                     detections = self._attach_segmentation(frame, result.detections)
                     update = self.tracker.update(detections, now_wall)
                     inference_ms = result.inference_ms
@@ -256,7 +281,12 @@ class VisionService:
                     self._persist_track_events(frame, update.started_tracks, update.ended_tracks)
                     self._set_state(last_detection_at=now_wall)
 
-                display = self._render_frame(frame, list(self.tracker.tracks.values()), motion_ratio)
+                display = self._render_frame(
+                    frame,
+                    list(self.tracker.tracks.values()),
+                    motion_ratio,
+                    motion.boxes,
+                )
                 self._set_latest_frame(display)
 
                 loop_seconds = max(0.001, time.perf_counter() - last_loop)
@@ -267,6 +297,7 @@ class VisionService:
                     fps=1.0 / loop_seconds,
                     inference_ms=inference_ms,
                     motion_ratio=motion_ratio,
+                    motion_box_count=len(motion.boxes),
                     detection_count=detection_count,
                     last_frame_at=now_wall,
                     active_tracks=[track.as_dict(now_wall) for track in self.tracker.tracks.values()],
@@ -281,7 +312,10 @@ class VisionService:
         started_tracks: list[TrackState],
         ended_tracks: list[TrackState],
     ) -> None:
+        primary_labels = self.settings.detect_class_set()
         for track in started_tracks:
+            if track.label not in primary_labels:
+                continue
             snapshot_path = self._save_snapshot(frame, track, "track_started")
             self.store.insert_event(
                 "track_started",
@@ -290,6 +324,8 @@ class VisionService:
                 metadata={"camera_ip": self.settings.camera_ip, "source": "direct-rtsp"},
             )
         for track in ended_tracks:
+            if track.label not in primary_labels:
+                continue
             self.store.insert_event(
                 "track_ended",
                 track,
@@ -303,7 +339,13 @@ class VisionService:
         if now - last_saved < self.settings.snapshot_cooldown_seconds:
             return None
         self._last_snapshot_at[track.track_id] = now
-        annotated = self._render_frame(frame.copy(), [track], motion_ratio=0.0, header=f"{event_type} track={track.track_id}")
+        annotated = self._render_frame(
+            frame.copy(),
+            [track],
+            motion_ratio=0.0,
+            motion_boxes=[],
+            header=f"{event_type} track={track.track_id}",
+        )
         timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
         filename = f"{timestamp}_track_{track.track_id:04d}_{event_type}.jpg"
         path = self.settings.snapshot_dir / filename
@@ -321,7 +363,8 @@ class VisionService:
             return detections
 
         enriched: list[Detection] = []
-        for detection in detections[:8]:
+        max_items = self.settings.segment_max_detections
+        for detection in detections[:max_items]:
             polygon = extract_polygon(frame, detection)
             enriched.append(
                 Detection(
@@ -334,8 +377,8 @@ class VisionService:
                     polygon=polygon,
                 )
             )
-        if len(detections) > len(enriched):
-            enriched.extend(detections[len(enriched):])
+        if len(detections) > max_items:
+            enriched.extend(detections[max_items:])
         return enriched
 
     def _encode_frame(self, frame: np.ndarray) -> bytes:
@@ -354,10 +397,31 @@ class VisionService:
         frame: np.ndarray,
         tracks: list[TrackState],
         motion_ratio: float,
+        motion_boxes: list[MotionBox],
         header: str | None = None,
     ) -> np.ndarray:
         canvas = frame.copy()
         segmentation_enabled = self.segmentation_enabled()
+        motion_boxes_enabled = self.motion_boxes_enabled()
+        if motion_boxes_enabled:
+            for motion_box in motion_boxes:
+                alpha = min(1.0, 0.15 + motion_box.changed_ratio * 0.75)
+                overlay = canvas.copy()
+                cv2.rectangle(
+                    overlay,
+                    (motion_box.x1, motion_box.y1),
+                    (motion_box.x2, motion_box.y2),
+                    (70, 200, 255),
+                    -1,
+                )
+                canvas = cv2.addWeighted(overlay, alpha * 0.28, canvas, 1.0 - alpha * 0.28, 0.0)
+                cv2.rectangle(
+                    canvas,
+                    (motion_box.x1, motion_box.y1),
+                    (motion_box.x2, motion_box.y2),
+                    (70, 200, 255),
+                    1,
+                )
         for track in tracks:
             color = track_color(track.track_id)
             x1, y1, x2, y2 = [int(value) for value in track.bbox]
@@ -390,9 +454,12 @@ class VisionService:
 
         banner_height = 70
         cv2.rectangle(canvas, (0, 0), (canvas.shape[1], banner_height), (22, 27, 24), -1)
-        primary = header or f"{self._state.source_state} | tracks={len(tracks)} | motion={motion_ratio:.3f}"
+        primary = header or (
+            f"{self._state.source_state} | tracks={len(tracks)} | motion={motion_ratio:.3f} | cells={len(motion_boxes)}"
+        )
         secondary = (
             f"fps={self._state.fps:.1f}  infer={self._state.inference_ms:.1f}ms  "
+            f"motion-boxes={'on' if motion_boxes_enabled else 'off'}  "
             f"segmentation={'on' if segmentation_enabled else 'off'}  "
             f"source={self.settings.camera_ip}  model={self.settings.model_path.name}"
         )
