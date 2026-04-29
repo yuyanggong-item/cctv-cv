@@ -5,6 +5,7 @@ const cameraIp = document.getElementById("cameraIp");
 const serverHost = document.getElementById("serverHost");
 const fpsValue = document.getElementById("fpsValue");
 const inferValue = document.getElementById("inferValue");
+const inferFpsValue = document.getElementById("inferFpsValue");
 const motionValue = document.getElementById("motionValue");
 const framesValue = document.getElementById("framesValue");
 const errorText = document.getElementById("errorText");
@@ -63,8 +64,15 @@ function renderEvents(items) {
 
   eventsList.innerHTML = items
     .map((event) => {
-      const image = event.snapshot_path
-        ? `<img src="${event.snapshot_path}" alt="Snapshot for track ${event.track_id}" />`
+      const images = event.metadata?.image_paths || (event.snapshot_path ? [event.snapshot_path] : []);
+      const gallery = images.length
+        ? `<div class="evidence-grid">${images.map((path) => `<img src="${path}" alt="Evidence for track ${event.track_id}" />`).join("")}</div>`
+        : "";
+      const clip = event.metadata?.clip_path
+        ? `<video controls preload="metadata" src="${event.metadata.clip_path}"></video>`
+        : "";
+      const nvrUpload = event.metadata?.nvr_upload
+        ? `<span>NVR ${event.metadata.nvr_upload.success ? "uploaded" : event.metadata.nvr_upload.message}</span>`
         : "";
       return `
         <div class="event-row">
@@ -74,8 +82,10 @@ function renderEvents(items) {
             <span>score ${fmt(event.score * 100, 0)}%</span>
             <span>duration ${fmt(event.duration_s, 1)}s</span>
             <span>speed ${fmt(event.speed_px_s, 0)} px/s</span>
+            ${nvrUpload}
           </div>
-          ${image}
+          ${clip}
+          ${gallery}
         </div>
       `;
     })
@@ -93,6 +103,7 @@ async function loadStatus() {
   serverHost.textContent = payload.server_host;
   fpsValue.textContent = fmt(payload.fps, 1);
   inferValue.textContent = `${fmt(payload.inference_ms, 1)} ms`;
+  inferFpsValue.textContent = fmt(payload.inference_fps, 2);
   motionValue.textContent = fmt(payload.motion_ratio, 3);
   framesValue.textContent = String(payload.frames_processed);
   maskValue.textContent = payload.segmentation_enabled ? "On" : "Off";

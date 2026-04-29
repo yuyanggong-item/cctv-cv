@@ -110,7 +110,9 @@ class Settings:
     model_url: str
     runtime_dir: Path
     snapshot_dir: Path
+    evidence_dir: Path
     db_path: Path
+    preview_fps: float
     detect_classes: list[str]
     segment_classes: list[str]
     confidence_threshold: float
@@ -125,12 +127,20 @@ class Settings:
     motion_cell_min_ratio: float
     motion_binary_threshold: int
     motion_max_boxes: int
+    evidence_frame_interval_ms: int
+    evidence_max_frames: int
+    evidence_clip_fps: int
     max_track_misses: int
     track_iou_threshold: float
     max_trail_points: int
     max_frame_width: int
     jpeg_quality: int
     snapshot_cooldown_seconds: int
+    nvr_ip: str
+    nvr_username: str
+    nvr_password: str
+    nvr_upload_enabled: bool
+    nvr_stok: str
 
     def detect_class_set(self) -> set[str]:
         return set(self.detect_classes)
@@ -162,6 +172,7 @@ class Settings:
 
         runtime_dir = REPO_ROOT / "runtime"
         snapshot_dir = runtime_dir / "snapshots"
+        evidence_dir = runtime_dir / "evidence"
         db_path = runtime_dir / "events.db"
         model_path = (REPO_ROOT / env.get("CCTV_MODEL_PATH", "models/object_detection_yolox_2022nov_int8bq.onnx")).resolve()
 
@@ -179,7 +190,9 @@ class Settings:
             model_url=env.get("CCTV_MODEL_URL", DEFAULT_MODEL_URL),
             runtime_dir=runtime_dir,
             snapshot_dir=snapshot_dir,
+            evidence_dir=evidence_dir,
             db_path=db_path,
+            preview_fps=to_float(env, "CCTV_PREVIEW_FPS", 8.0),
             detect_classes=parse_csv(
                 env.get("CCTV_DETECT_CLASSES", ""),
                 DEFAULT_DETECT_CLASSES,
@@ -200,10 +213,18 @@ class Settings:
             motion_cell_min_ratio=to_float(env, "CCTV_MOTION_CELL_MIN_RATIO", 0.08),
             motion_binary_threshold=to_int(env, "CCTV_MOTION_BINARY_THRESHOLD", 18),
             motion_max_boxes=to_int(env, "CCTV_MOTION_MAX_BOXES", 24),
+            evidence_frame_interval_ms=to_int(env, "CCTV_EVIDENCE_FRAME_INTERVAL_MS", 700),
+            evidence_max_frames=to_int(env, "CCTV_EVIDENCE_MAX_FRAMES", 24),
+            evidence_clip_fps=to_int(env, "CCTV_EVIDENCE_CLIP_FPS", 4),
             max_track_misses=to_int(env, "CCTV_MAX_TRACK_MISSES", 8),
             track_iou_threshold=to_float(env, "CCTV_TRACK_IOU_THRESHOLD", 0.2),
             max_trail_points=to_int(env, "CCTV_MAX_TRAIL_POINTS", 32),
             max_frame_width=to_int(env, "CCTV_MAX_FRAME_WIDTH", 1280),
             jpeg_quality=to_int(env, "CCTV_JPEG_QUALITY", 82),
             snapshot_cooldown_seconds=to_int(env, "CCTV_SNAPSHOT_COOLDOWN_SECONDS", 12),
+            nvr_ip=env.get("TPLINK_NVR_IP", "192.168.1.240"),
+            nvr_username=env.get("CCTV_NVR_USERNAME", env.get("TPLINK_LOCAL_USERNAME", "admin")),
+            nvr_password=env.get("CCTV_NVR_PASSWORD", env.get("TPLINK_NVR_PASSWORD", "")),
+            nvr_upload_enabled=to_bool(env, "CCTV_NVR_UPLOAD_ENABLED", False),
+            nvr_stok=env.get("CCTV_NVR_STOK", ""),
         )
