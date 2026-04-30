@@ -68,7 +68,7 @@ Open:
 - The detector uses `models/yolox_s_i8.rknn` by default with `CCTV_MODEL_BACKEND=rknn`.
 - If you need the old CPU path, set `CCTV_MODEL_BACKEND=opencv_dnn` and point `CCTV_MODEL_PATH` back to the ONNX model.
 - On this board, CPU inference should be treated as fallback only. For AI workloads, use the RK3588 NPU whenever the model can be deployed as RKNN.
-- The shipped `INT8` RKNN model scores lower than the old OpenCV Zoo ONNX path, so the default `CCTV_CONFIDENCE` and `CCTV_OBJECT_THRESHOLD` are `0.25` instead of `0.45`.
+- The default `CCTV_CONFIDENCE` and `CCTV_OBJECT_THRESHOLD` are now `0.70` to suppress low-confidence junk events on the live feed.
 - `CCTV_RKNN_CORE_MASK=0_1_2` uses all three RK3588 NPU cores. `CCTV_RKNN_INPUT_FORMAT` and `CCTV_RKNN_INPUT_DTYPE` are exposed because deployed RKNN models can require different runtime input layouts.
 - Current verified alignment state:
   - project Python package line: `rknn-toolkit-lite2 2.3.2`
@@ -81,7 +81,18 @@ Open:
 - Segmentation can be toggled live from the frontend. When enabled, the server overlays cached object masks on the MJPEG stream and temporarily expands the visible classes to include demo objects like `chair`, `dining table`, `laptop`, `book`, and `cell phone`.
 - Motion cells are drawn with simple frame differencing. Tune `CCTV_MOTION_CELL_SIZE`, `CCTV_MOTION_CELL_MIN_RATIO`, and `CCTV_MOTION_BINARY_THRESHOLD` to trade off noise, sensitivity, and cost.
 - Evidence clips and image sequences are written under `runtime/evidence/`.
-- The NVR web app exposes `POST /admin/system/upload_universal_file?filename=...&handler=multi_media`. The helper script [nvr_upload_file.py](/home/radxa/yuyang/dev/cctv-cv/scripts/nvr_upload_file.py:1) can use that endpoint when you provide a valid `stok` from an authenticated NVR browser session.
+- Local retention is enforced:
+  - `CCTV_EVIDENCE_MAX_DIRS`
+  - `CCTV_EVIDENCE_MAX_TOTAL_MB`
+  - `CCTV_SNAPSHOT_MAX_FILES`
+  - `CCTV_EVENTS_MAX_ROWS`
+- The TP-Link NVR flow is now partially diagnosed and working:
+  - login works on `http://192.168.1.240/` with `{"method":"do","login":{"username":"admin","password":"<orgAuthPwd>"}}`
+  - media upload works on `POST /stok=<stok>/admin/system/upload_universal_file?filename=...&handler=multi_media`
+  - uploaded files are served from `http://192.168.1.240/web-static/multimedia_files/<filename>`
+  - remote delete works on `POST /stok=<stok>/ds` with `multimedia_upload.remove_multi_media_file`
+- The helper script [nvr_upload_file.py](/home/radxa/yuyang/dev/cctv-cv/scripts/nvr_upload_file.py:1) can now authenticate with username/password directly; manual `stok` is optional.
+- When NVR upload succeeds and `CCTV_DELETE_LOCAL_AFTER_NVR_UPLOAD=true`, the service can drop the local per-track evidence folder after switching event metadata to the NVR-hosted URLs.
 - For unattended use, run the service through `scripts/server_ctl.sh` so stdout/stderr are redirected to `runtime/uvicorn.log` instead of an interactive terminal. This avoids RTSP/FFmpeg log backpressure wedging the API.
 
 ## System Shape

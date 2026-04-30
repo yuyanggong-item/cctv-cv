@@ -58,6 +58,10 @@ def test_active_class_set_adds_segment_classes_only_when_enabled() -> None:
         evidence_frame_interval_ms=700,
         evidence_max_frames=24,
         evidence_clip_fps=4,
+        evidence_max_dirs=20,
+        evidence_max_total_mb=1024,
+        snapshot_max_files=120,
+        events_max_rows=120,
         max_track_misses=8,
         track_iou_threshold=0.2,
         max_trail_points=32,
@@ -68,6 +72,7 @@ def test_active_class_set_adds_segment_classes_only_when_enabled() -> None:
         nvr_username="admin",
         nvr_password="secret",
         nvr_upload_enabled=False,
+        delete_local_after_nvr_upload=True,
         nvr_stok="",
     )
 

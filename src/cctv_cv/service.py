@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import threading
 import time
 from dataclasses import dataclass, field
@@ -155,6 +156,7 @@ class VisionService:
     def start(self) -> None:
         if self._capture_thread and self._capture_thread.is_alive():
             return
+        self._prune_runtime_storage()
         self._stop_event.clear()
         self._capture_thread = threading.Thread(target=self._capture_loop, name="cctv-cv-capture", daemon=True)
         self._worker_thread = threading.Thread(target=self._worker_loop, name="cctv-cv-worker", daemon=True)
@@ -243,13 +245,20 @@ class VisionService:
             "detector_runtime": detector_details,
             "detect_classes": self.settings.detect_classes,
             "segment_classes": self.settings.segment_classes,
+            "confidence_threshold": self.settings.confidence_threshold,
+            "object_threshold": self.settings.object_threshold,
             "motion_cell_size": self.settings.motion_cell_size,
             "motion_cell_min_ratio": round(self.settings.motion_cell_min_ratio, 4),
             "motion_binary_threshold": self.settings.motion_binary_threshold,
             "evidence_frame_interval_ms": self.settings.evidence_frame_interval_ms,
             "evidence_max_frames": self.settings.evidence_max_frames,
             "evidence_clip_fps": self.settings.evidence_clip_fps,
+            "evidence_max_dirs": self.settings.evidence_max_dirs,
+            "evidence_max_total_mb": self.settings.evidence_max_total_mb,
+            "snapshot_max_files": self.settings.snapshot_max_files,
+            "events_max_rows": self.settings.events_max_rows,
             "nvr_upload_enabled": self.settings.nvr_upload_enabled,
+            "delete_local_after_nvr_upload": self.settings.delete_local_after_nvr_upload,
             "nvr_ip": self.settings.nvr_ip,
         }
 
@@ -466,10 +475,22 @@ class VisionService:
             end_path = self._save_evidence_frame(frame, track, session, "end", force=True)
             clip_path = self._build_evidence_clip(session)
             upload_result = self._maybe_upload_to_nvr(session)
+            image_paths = list(session.image_paths)
+            if upload_result.get("success") and upload_result.get("urls"):
+                image_count = len(session.local_image_paths)
+                uploaded_urls = list(upload_result["urls"])
+                remote_clip = uploaded_urls[-1] if clip_path and uploaded_urls else None
+                remote_images = uploaded_urls[:image_count]
+                if remote_images:
+                    image_paths = remote_images
+                if remote_clip:
+                    clip_path = remote_clip
+                if self.settings.delete_local_after_nvr_upload:
+                    shutil.rmtree(session.dir_path, ignore_errors=True)
             metadata = {
                 "camera_ip": self.settings.camera_ip,
                 "source": "direct-rtsp",
-                "image_paths": list(session.image_paths),
+                "image_paths": image_paths,
                 "clip_path": clip_path,
                 "nvr_upload": upload_result,
             }
@@ -479,6 +500,7 @@ class VisionService:
                 snapshot_path=end_path,
                 metadata=metadata,
             )
+            self._prune_runtime_storage()
 
     def _capture_active_evidence(self, frame: np.ndarray, tracks: list[TrackState]) -> None:
         primary_labels = self.settings.detect_class_set()
@@ -554,13 +576,55 @@ class VisionService:
         return session.clip_path
 
     def _maybe_upload_to_nvr(self, session: EvidenceSession) -> dict[str, object]:
-        candidate_paths: list[Path] = []
-        if session.local_image_paths:
-            candidate_paths.append(session.local_image_paths[-1])
+        candidate_paths: list[Path] = list(session.local_image_paths)
         clip_local = session.dir_path / "clip.mp4"
         if clip_local.exists():
             candidate_paths.append(clip_local)
         return self.nvr_uploader.upload_paths(candidate_paths).as_dict()
+
+    def _prune_runtime_storage(self) -> None:
+        self._prune_snapshot_dir()
+        self._prune_evidence_dir()
+        self.store.trim_recent(self.settings.events_max_rows)
+
+    def _prune_snapshot_dir(self) -> None:
+        files = sorted(
+            [path for path in self.settings.snapshot_dir.glob("*.jpg") if path.is_file()],
+            key=lambda path: path.stat().st_mtime,
+            reverse=True,
+        )
+        for path in files[self.settings.snapshot_max_files :]:
+            path.unlink(missing_ok=True)
+
+    def _prune_evidence_dir(self) -> None:
+        active_dirs = {session.dir_path for session in self._evidence_sessions.values()}
+        evidence_dirs = [path for path in self.settings.evidence_dir.iterdir() if path.is_dir()]
+        evidence_dirs.sort(key=lambda path: path.stat().st_mtime, reverse=True)
+
+        for path in evidence_dirs[self.settings.evidence_max_dirs :]:
+            if path not in active_dirs:
+                shutil.rmtree(path, ignore_errors=True)
+
+        max_bytes = self.settings.evidence_max_total_mb * 1024 * 1024
+        prunable = [path for path in self.settings.evidence_dir.iterdir() if path.is_dir() and path not in active_dirs]
+        prunable.sort(key=lambda path: path.stat().st_mtime, reverse=True)
+
+        def dir_size(directory: Path) -> int:
+            total = 0
+            for item in directory.rglob("*"):
+                if item.is_file():
+                    total += item.stat().st_size
+            return total
+
+        total_size = sum(dir_size(path) for path in self.settings.evidence_dir.iterdir() if path.is_dir())
+        if total_size <= max_bytes:
+            return
+
+        for path in reversed(prunable):
+            shutil.rmtree(path, ignore_errors=True)
+            total_size = sum(dir_size(directory) for directory in self.settings.evidence_dir.iterdir() if directory.is_dir())
+            if total_size <= max_bytes:
+                break
 
     def _artifact_url(self, path: Path) -> str:
         return f"/artifacts/{path.relative_to(self.settings.runtime_dir).as_posix()}"

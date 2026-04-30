@@ -11,8 +11,8 @@ DEFAULT_TPLINK_ENV_PATH = Path("/home/radxa/yuyang/test/tp-link/.env")
 DEFAULT_MODEL_PATH = "models/yolox_s_i8.rknn"
 DEFAULT_MODEL_BACKEND = "rknn"
 DEFAULT_MODEL_URL = ""
-DEFAULT_CONFIDENCE_THRESHOLD = 0.25
-DEFAULT_OBJECT_THRESHOLD = 0.25
+DEFAULT_CONFIDENCE_THRESHOLD = 0.70
+DEFAULT_OBJECT_THRESHOLD = 0.70
 DEFAULT_DETECT_CLASSES = ["person", "bicycle", "car", "motorcycle", "bus", "truck"]
 DEFAULT_SEGMENT_CLASSES = [
     "chair",
@@ -135,6 +135,10 @@ class Settings:
     evidence_frame_interval_ms: int
     evidence_max_frames: int
     evidence_clip_fps: int
+    evidence_max_dirs: int
+    evidence_max_total_mb: int
+    snapshot_max_files: int
+    events_max_rows: int
     max_track_misses: int
     track_iou_threshold: float
     max_trail_points: int
@@ -145,6 +149,7 @@ class Settings:
     nvr_username: str
     nvr_password: str
     nvr_upload_enabled: bool
+    delete_local_after_nvr_upload: bool
     nvr_stok: str
 
     def detect_class_set(self) -> set[str]:
@@ -225,6 +230,10 @@ class Settings:
             evidence_frame_interval_ms=to_int(env, "CCTV_EVIDENCE_FRAME_INTERVAL_MS", 700),
             evidence_max_frames=to_int(env, "CCTV_EVIDENCE_MAX_FRAMES", 24),
             evidence_clip_fps=to_int(env, "CCTV_EVIDENCE_CLIP_FPS", 4),
+            evidence_max_dirs=to_int(env, "CCTV_EVIDENCE_MAX_DIRS", 20),
+            evidence_max_total_mb=to_int(env, "CCTV_EVIDENCE_MAX_TOTAL_MB", 1024),
+            snapshot_max_files=to_int(env, "CCTV_SNAPSHOT_MAX_FILES", 120),
+            events_max_rows=to_int(env, "CCTV_EVENTS_MAX_ROWS", 120),
             max_track_misses=to_int(env, "CCTV_MAX_TRACK_MISSES", 8),
             track_iou_threshold=to_float(env, "CCTV_TRACK_IOU_THRESHOLD", 0.2),
             max_trail_points=to_int(env, "CCTV_MAX_TRAIL_POINTS", 32),
@@ -234,6 +243,7 @@ class Settings:
             nvr_ip=env.get("TPLINK_NVR_IP", "192.168.1.240"),
             nvr_username=env.get("CCTV_NVR_USERNAME", env.get("TPLINK_LOCAL_USERNAME", "admin")),
             nvr_password=env.get("CCTV_NVR_PASSWORD", env.get("TPLINK_NVR_PASSWORD", "")),
-            nvr_upload_enabled=to_bool(env, "CCTV_NVR_UPLOAD_ENABLED", False),
+            nvr_upload_enabled=to_bool(env, "CCTV_NVR_UPLOAD_ENABLED", bool(env.get("TPLINK_NVR_PASSWORD"))),
+            delete_local_after_nvr_upload=to_bool(env, "CCTV_DELETE_LOCAL_AFTER_NVR_UPLOAD", True),
             nvr_stok=env.get("CCTV_NVR_STOK", ""),
         )

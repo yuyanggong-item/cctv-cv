@@ -140,3 +140,23 @@ class EventStore:
                 }
             )
         return results
+
+    def trim_recent(self, max_rows: int) -> int:
+        with self._lock:
+            rows = self._connection.execute(
+                """
+                SELECT id
+                FROM events
+                ORDER BY id DESC
+                LIMIT -1 OFFSET ?
+                """,
+                (max_rows,),
+            ).fetchall()
+            if not rows:
+                return 0
+            self._connection.executemany(
+                "DELETE FROM events WHERE id = ?",
+                [(row["id"],) for row in rows],
+            )
+            self._connection.commit()
+        return len(rows)
