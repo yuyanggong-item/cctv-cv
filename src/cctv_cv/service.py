@@ -593,8 +593,8 @@ class VisionService:
             key=lambda path: path.stat().st_mtime,
             reverse=True,
         )
-        for path in files[self.settings.snapshot_max_files :]:
-            path.unlink(missing_ok=True)
+        stale = files[self.settings.snapshot_max_files :]
+        self._upload_and_remove_files(stale)
 
     def _prune_evidence_dir(self) -> None:
         active_dirs = {session.dir_path for session in self._evidence_sessions.values()}
@@ -603,7 +603,7 @@ class VisionService:
 
         for path in evidence_dirs[self.settings.evidence_max_dirs :]:
             if path not in active_dirs:
-                shutil.rmtree(path, ignore_errors=True)
+                self._upload_and_remove_dir(path)
 
         max_bytes = self.settings.evidence_max_total_mb * 1024 * 1024
         prunable = [path for path in self.settings.evidence_dir.iterdir() if path.is_dir() and path not in active_dirs]
@@ -621,10 +621,37 @@ class VisionService:
             return
 
         for path in reversed(prunable):
-            shutil.rmtree(path, ignore_errors=True)
+            self._upload_and_remove_dir(path)
             total_size = sum(dir_size(directory) for directory in self.settings.evidence_dir.iterdir() if directory.is_dir())
             if total_size <= max_bytes:
                 break
+
+    def _upload_and_remove_files(self, paths: list[Path]) -> None:
+        if not paths:
+            return
+        if self.settings.nvr_upload_enabled:
+            outcome = self.nvr_uploader.upload_paths(paths)
+            uploaded = set(outcome.uploaded)
+            for path in paths:
+                if path.name in uploaded:
+                    path.unlink(missing_ok=True)
+            return
+        for path in paths:
+            path.unlink(missing_ok=True)
+
+    def _upload_and_remove_dir(self, path: Path) -> None:
+        if not path.exists():
+            return
+        files = [item for item in sorted(path.rglob("*")) if item.is_file()]
+        if not files:
+            shutil.rmtree(path, ignore_errors=True)
+            return
+        if self.settings.nvr_upload_enabled:
+            outcome = self.nvr_uploader.upload_paths(files)
+            if outcome.success:
+                shutil.rmtree(path, ignore_errors=True)
+            return
+        shutil.rmtree(path, ignore_errors=True)
 
     def _artifact_url(self, path: Path) -> str:
         return f"/artifacts/{path.relative_to(self.settings.runtime_dir).as_posix()}"

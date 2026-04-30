@@ -59,10 +59,12 @@ def build_rtsp_url(env: dict[str, str]) -> str:
     if env.get("CCTV_SOURCE_URL"):
         return env["CCTV_SOURCE_URL"]
 
-    camera_ip = env.get("TPLINK_CAMERA_IP", "192.168.1.60")
-    username = env.get("TPLINK_CAMERA_USERNAME", "admin")
+    camera_ip = env.get("TPLINK_CAMERA_IP", "")
+    username = env.get("TPLINK_CAMERA_USERNAME", "")
     password = env.get("TPLINK_CAMERA_PASSWORD", "")
     rtsp_path = env.get("TPLINK_CAMERA_RTSP_PATH", "stream1").lstrip("/")
+    if not camera_ip or not username or not password:
+        return ""
 
     safe_user = quote(username, safe="")
     safe_pass = quote(password, safe="")
@@ -192,8 +194,8 @@ class Settings:
             tp_link_env_path=tp_link_env_path,
             source_url=source_url,
             masked_source_url=mask_secret_url(source_url),
-            camera_ip=env.get("TPLINK_CAMERA_IP", "192.168.1.60"),
-            server_host=env.get("TPLINK_LOCAL_HOST", "192.168.1.241:8888"),
+            camera_ip=env.get("TPLINK_CAMERA_IP", ""),
+            server_host=env.get("TPLINK_LOCAL_HOST", ""),
             host=env.get("CCTV_HOST", "0.0.0.0"),
             port=to_int(env, "CCTV_PORT", 18100),
             model_backend=env.get("CCTV_MODEL_BACKEND", DEFAULT_MODEL_BACKEND).strip().lower(),
@@ -240,8 +242,8 @@ class Settings:
             max_frame_width=to_int(env, "CCTV_MAX_FRAME_WIDTH", 1280),
             jpeg_quality=to_int(env, "CCTV_JPEG_QUALITY", 82),
             snapshot_cooldown_seconds=to_int(env, "CCTV_SNAPSHOT_COOLDOWN_SECONDS", 12),
-            nvr_ip=env.get("TPLINK_NVR_IP", "192.168.1.240"),
-            nvr_username=env.get("CCTV_NVR_USERNAME", env.get("TPLINK_LOCAL_USERNAME", "admin")),
+            nvr_ip=env.get("CCTV_NVR_IP", env.get("TPLINK_NVR_IP", "")),
+            nvr_username=env.get("CCTV_NVR_USERNAME", env.get("TPLINK_LOCAL_USERNAME", "")),
             nvr_password=env.get("CCTV_NVR_PASSWORD", env.get("TPLINK_NVR_PASSWORD", "")),
             nvr_upload_enabled=to_bool(env, "CCTV_NVR_UPLOAD_ENABLED", bool(env.get("TPLINK_NVR_PASSWORD"))),
             delete_local_after_nvr_upload=to_bool(env, "CCTV_DELETE_LOCAL_AFTER_NVR_UPLOAD", True),

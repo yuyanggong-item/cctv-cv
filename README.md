@@ -19,7 +19,7 @@ On this RK3588, prefer hardware paths for AI and media work:
 
 ## What It Does
 
-- reads the direct camera feed from `192.168.1.60`
+- reads the direct camera feed configured by `TPLINK_CAMERA_IP` / `TPLINK_CAMERA_*`
 - runs object detection on sampled frames with RKNNLite on the RK3588 NPU
 - optionally expands into indoor demo classes for per-object foreground masks on the frontend
 - draws simple CV2 motion cells so local scene movement is visible even without detector hits
@@ -87,9 +87,9 @@ Open:
   - `CCTV_SNAPSHOT_MAX_FILES`
   - `CCTV_EVENTS_MAX_ROWS`
 - The TP-Link NVR flow is now partially diagnosed and working:
-  - login works on `http://192.168.1.240/` with `{"method":"do","login":{"username":"admin","password":"<orgAuthPwd>"}}`
+  - login works on `http://<TPLINK_NVR_IP>/` with `{"method":"do","login":{"username":"<CCTV_NVR_USERNAME or TPLINK_LOCAL_USERNAME>","password":"<orgAuthPwd>"}}`
   - media upload works on `POST /stok=<stok>/admin/system/upload_universal_file?filename=...&handler=multi_media`
-  - uploaded files are served from `http://192.168.1.240/web-static/multimedia_files/<filename>`
+  - uploaded files are served from `http://<TPLINK_NVR_IP>/web-static/multimedia_files/<filename>`
   - remote delete works on `POST /stok=<stok>/ds` with `multimedia_upload.remove_multi_media_file`
 - The helper script [nvr_upload_file.py](/home/radxa/yuyang/dev/cctv-cv/scripts/nvr_upload_file.py:1) can now authenticate with username/password directly; manual `stok` is optional.
 - When NVR upload succeeds and `CCTV_DELETE_LOCAL_AFTER_NVR_UPLOAD=true`, the service can drop the local per-track evidence folder after switching event metadata to the NVR-hosted URLs.

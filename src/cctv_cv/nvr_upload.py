@@ -33,7 +33,7 @@ class UploadOutcome:
 
 
 class NvrUploader:
-    def __init__(self, ip: str, stok: str, enabled: bool, username: str = "admin", password: str = "") -> None:
+    def __init__(self, ip: str, stok: str, enabled: bool, username: str = "", password: str = "") -> None:
         self.ip = ip
         self.stok = stok
         self.enabled = enabled
