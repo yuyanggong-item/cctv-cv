@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import os
 import shutil
+import subprocess
 import threading
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
+import tempfile
 from typing import Iterator
 from urllib.request import urlopen
 
@@ -554,24 +556,42 @@ class VisionService:
         first_frame = cv2.imread(str(session.local_image_paths[0]))
         if first_frame is None:
             return None
-        height, width = first_frame.shape[:2]
         clip_path = session.dir_path / "clip.mp4"
-        writer = cv2.VideoWriter(
-            str(clip_path),
-            cv2.VideoWriter_fourcc(*"mp4v"),
-            max(1, self.settings.evidence_clip_fps),
-            (width, height),
-        )
-        if not writer.isOpened():
+        manifest_dir = None
+        try:
+            manifest_dir = tempfile.TemporaryDirectory(prefix="cctv-clip-", dir=str(session.dir_path))
+            sequence_dir = Path(manifest_dir.name)
+            for index, image_path in enumerate(session.local_image_paths, start=1):
+                target = sequence_dir / f"{index:04d}.jpg"
+                target.symlink_to(image_path.resolve())
+            command = [
+                shutil.which("ffmpeg") or "ffmpeg",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-y",
+                "-framerate",
+                str(max(1, self.settings.evidence_clip_fps)),
+                "-i",
+                str(sequence_dir / "%04d.jpg"),
+                "-c:v",
+                "libx264",
+                "-preset",
+                "veryfast",
+                "-crf",
+                "28",
+                "-pix_fmt",
+                "yuv420p",
+                "-movflags",
+                "+faststart",
+                str(clip_path),
+            ]
+            subprocess.run(command, check=True)
+        except Exception:
             return None
-        for image_path in session.local_image_paths:
-            image = cv2.imread(str(image_path))
-            if image is None:
-                continue
-            if image.shape[:2] != (height, width):
-                image = cv2.resize(image, (width, height), interpolation=cv2.INTER_AREA)
-            writer.write(image)
-        writer.release()
+        finally:
+            if manifest_dir is not None:
+                manifest_dir.cleanup()
         session.clip_path = self._artifact_url(clip_path)
         return session.clip_path
 
