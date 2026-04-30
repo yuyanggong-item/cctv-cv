@@ -139,3 +139,12 @@ class YoloXDetector:
         labels = allowed_labels or self.default_labels
         detections = self._postprocess(outputs[0], ratio, frame.shape, labels)
         return InferenceResult(detections=detections, inference_ms=inference_ms)
+
+    def close(self) -> None:
+        return None
+
+    def get_runtime_details(self) -> dict[str, object]:
+        return {"backend": "opencv_dnn"}
+
+    def close(self) -> None:
+        return None

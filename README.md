@@ -8,12 +8,19 @@ It follows the conclusions from `~/yuyang/test/tp-link`:
 - keep the TP-Link server API as the metadata and control path
 - avoid browser HLS as the inference source
 
-By default the app reuses `~/yuyang/test/tp-link/.env`, builds the direct RTSP URL from `TPLINK_CAMERA_*`, downloads a CPU-friendly YOLOX ONNX model, tracks detections over time, stores events in SQLite, and serves a live operator page with overlay trails.
+By default the app reuses `~/yuyang/test/tp-link/.env`, builds the direct RTSP URL from `TPLINK_CAMERA_*`, runs a Rockchip RKNN YOLOX detector on the RK3588 NPU, tracks detections over time, stores events in SQLite, and serves a live operator page with overlay trails.
+
+On this RK3588, prefer hardware paths for AI and media work:
+
+- NPU first for detector inference: `CCTV_MODEL_BACKEND=rknn`
+- GPU for graphics/display workloads
+- Rockchip video blocks for decode/encode work when that pipeline is wired in
+- CPU only as a fallback for debugging or unsupported models
 
 ## What It Does
 
 - reads the direct camera feed from `192.168.1.60`
-- runs object detection on sampled frames with OpenCV DNN
+- runs object detection on sampled frames with RKNNLite on the RK3588 NPU
 - optionally expands into indoor demo classes for per-object foreground masks on the frontend
 - draws simple CV2 motion cells so local scene movement is visible even without detector hits
 - maintains stable track IDs with motion trails
@@ -27,7 +34,7 @@ By default the app reuses `~/yuyang/test/tp-link/.env`, builds the direct RTSP U
 - `src/cctv_cv/`: detector, tracker, runtime worker, and FastAPI app
 - `web/`: static operator UI
 - `runtime/`: generated events and snapshots
-- `models/`: downloaded ONNX model
+- `models/`: detector models, including the default RKNN artifact for the board
 
 ## Run
 
@@ -58,8 +65,18 @@ Open:
 
 - Local config can live in `.env`; see `.env.example`.
 - If `CCTV_SOURCE_URL` is unset, the app derives RTSP from the TP-Link env file.
-- The detector uses `models/object_detection_yolox_2022nov_int8bq.onnx` by default.
-- Preview FPS and inference FPS are intentionally separated. On this host the current YOLOX ONNX inference path is CPU-bound at about 0.8 FPS, but the preview stream no longer needs to stall on each inference pass.
+- The detector uses `models/yolox_s_i8.rknn` by default with `CCTV_MODEL_BACKEND=rknn`.
+- If you need the old CPU path, set `CCTV_MODEL_BACKEND=opencv_dnn` and point `CCTV_MODEL_PATH` back to the ONNX model.
+- On this board, CPU inference should be treated as fallback only. For AI workloads, use the RK3588 NPU whenever the model can be deployed as RKNN.
+- The shipped `INT8` RKNN model scores lower than the old OpenCV Zoo ONNX path, so the default `CCTV_CONFIDENCE` and `CCTV_OBJECT_THRESHOLD` are `0.25` instead of `0.45`.
+- `CCTV_RKNN_CORE_MASK=0_1_2` uses all three RK3588 NPU cores. `CCTV_RKNN_INPUT_FORMAT` and `CCTV_RKNN_INPUT_DTYPE` are exposed because deployed RKNN models can require different runtime input layouts.
+- Current verified alignment state:
+  - project Python package line: `rknn-toolkit-lite2 2.3.2`
+  - host system runtime line: `librknnrt 2.2.0`
+  - current service works on the NPU despite the version warning
+  - a rootless process-local swap to Rockchip `librknnrt 2.3.0` triggered `Illegal instruction` on this host, so do not switch runtimes casually
+- Use [check_rknn_alignment.py](/home/radxa/yuyang/dev/cctv-cv/scripts/check_rknn_alignment.py:1) to print the current RKNN package/runtime state and a live inference probe.
+- Preview FPS and inference FPS are intentionally separated. On this host the RKNN detector path is substantially faster than the old OpenCV CPU path, so the preview stream no longer needs to stall on each inference pass.
 - The MJPEG stream is rendered with boxes, track IDs, speed estimates, and trail lines.
 - Segmentation can be toggled live from the frontend. When enabled, the server overlays cached object masks on the MJPEG stream and temporarily expands the visible classes to include demo objects like `chair`, `dining table`, `laptop`, `book`, and `cell phone`.
 - Motion cells are drawn with simple frame differencing. Tune `CCTV_MOTION_CELL_SIZE`, `CCTV_MOTION_CELL_MIN_RATIO`, and `CCTV_MOTION_BINARY_THRESHOLD` to trade off noise, sensitivity, and cost.
@@ -70,7 +87,7 @@ Open:
 ## System Shape
 
 1. Ingest: direct RTSP from the camera.
-2. Detect: OpenCV DNN + YOLOX ONNX on sampled frames.
+2. Detect: RKNNLite + YOLOX RKNN on sampled frames.
 3. Track: IoU-based multi-object tracker with per-track history.
 4. Store: SQLite event log plus JPEG evidence snapshots.
 5. Serve: FastAPI endpoints plus a compact operator UI.

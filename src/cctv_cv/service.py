@@ -24,13 +24,13 @@ import cv2
 import numpy as np
 
 from cctv_cv.config import Settings
+from cctv_cv.detectors import Detector, build_detector, resolve_detector_backend
 from cctv_cv.domain import Detection, TrackState
 from cctv_cv.event_store import EventStore
 from cctv_cv.motion import MotionAnalysis, MotionBox, analyze_motion
 from cctv_cv.nvr_upload import NvrUploader
 from cctv_cv.segmentation import extract_polygon
 from cctv_cv.tracker import MultiObjectTracker
-from cctv_cv.yolox import YoloXDetector
 
 
 PALETTE = [
@@ -84,6 +84,10 @@ def ensure_parent(path: Path) -> None:
 def ensure_model(model_path: Path, model_url: str) -> None:
     if model_path.exists() and model_path.stat().st_size > 0:
         return
+    if not model_url:
+        raise FileNotFoundError(
+            f"Model '{model_path}' does not exist and CCTV_MODEL_URL is empty."
+        )
     ensure_parent(model_path)
     with urlopen(model_url, timeout=120) as response, model_path.open("wb") as output:
         while True:
@@ -130,7 +134,7 @@ class VisionService:
             stok=settings.nvr_stok,
             enabled=settings.nvr_upload_enabled,
         )
-        self.detector: YoloXDetector | None = None
+        self.detector: Detector | None = None
         self._state = RuntimeState(motion_boxes_enabled=settings.motion_boxes_enabled)
         self._lock = threading.Lock()
         self._frame_lock = threading.Lock()
@@ -162,6 +166,9 @@ class VisionService:
         for thread in (self._capture_thread, self._worker_thread):
             if thread and thread.is_alive():
                 thread.join(timeout=5)
+        if self.detector is not None:
+            self.detector.close()
+            self.detector = None
 
     def recent_events(self, limit: int) -> list[dict[str, object]]:
         return self.store.recent_events(limit=limit)
@@ -199,6 +206,17 @@ class VisionService:
                 segmentation_enabled=self._state.segmentation_enabled,
                 active_tracks=list(self._state.active_tracks),
             )
+        detector_backend = resolve_detector_backend(
+            self.settings.model_backend,
+            self.settings.model_path,
+        )
+        detector_details: dict[str, object] = {}
+        if self.detector is not None:
+            try:
+                detector_details = self.detector.get_runtime_details()
+            except Exception:
+                detector_details = {}
+
         return {
             "source_state": snapshot.source_state,
             "model_state": snapshot.model_state,
@@ -220,6 +238,9 @@ class VisionService:
             "source_url": self.settings.masked_source_url,
             "tp_link_env_path": str(self.settings.tp_link_env_path),
             "artifacts_path": str(self.settings.runtime_dir),
+            "detector_backend": detector_backend,
+            "model_path": str(self.settings.model_path),
+            "detector_runtime": detector_details,
             "detect_classes": self.settings.detect_classes,
             "segment_classes": self.settings.segment_classes,
             "motion_cell_size": self.settings.motion_cell_size,
@@ -320,13 +341,8 @@ class VisionService:
         try:
             self._set_state(model_state="downloading")
             ensure_model(self.settings.model_path, self.settings.model_url)
-            self.detector = YoloXDetector(
-                model_path=self.settings.model_path,
-                detect_classes=self.settings.detect_classes,
-                confidence_threshold=self.settings.confidence_threshold,
-                nms_threshold=self.settings.nms_threshold,
-                object_threshold=self.settings.object_threshold,
-            )
+            self._set_state(model_state="loading")
+            self.detector = build_detector(self.settings)
             self._set_state(model_state="ready", last_error=None)
         except Exception as exc:
             self._set_state(model_state="failed", last_error=str(exc))

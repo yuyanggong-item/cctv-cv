@@ -8,10 +8,11 @@ from urllib.parse import quote, urlsplit, urlunsplit
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_TPLINK_ENV_PATH = Path("/home/radxa/yuyang/test/tp-link/.env")
-DEFAULT_MODEL_URL = (
-    "https://media.githubusercontent.com/media/opencv/opencv_zoo/main/"
-    "models/object_detection_yolox/object_detection_yolox_2022nov_int8bq.onnx"
-)
+DEFAULT_MODEL_PATH = "models/yolox_s_i8.rknn"
+DEFAULT_MODEL_BACKEND = "rknn"
+DEFAULT_MODEL_URL = ""
+DEFAULT_CONFIDENCE_THRESHOLD = 0.25
+DEFAULT_OBJECT_THRESHOLD = 0.25
 DEFAULT_DETECT_CLASSES = ["person", "bicycle", "car", "motorcycle", "bus", "truck"]
 DEFAULT_SEGMENT_CLASSES = [
     "chair",
@@ -106,8 +107,12 @@ class Settings:
     server_host: str
     host: str
     port: int
+    model_backend: str
     model_path: Path
     model_url: str
+    rknn_core_mask: str
+    rknn_input_format: str
+    rknn_input_dtype: str
     runtime_dir: Path
     snapshot_dir: Path
     evidence_dir: Path
@@ -174,7 +179,7 @@ class Settings:
         snapshot_dir = runtime_dir / "snapshots"
         evidence_dir = runtime_dir / "evidence"
         db_path = runtime_dir / "events.db"
-        model_path = (REPO_ROOT / env.get("CCTV_MODEL_PATH", "models/object_detection_yolox_2022nov_int8bq.onnx")).resolve()
+        model_path = (REPO_ROOT / env.get("CCTV_MODEL_PATH", DEFAULT_MODEL_PATH)).resolve()
 
         source_url = build_rtsp_url(env)
         return cls(
@@ -186,8 +191,12 @@ class Settings:
             server_host=env.get("TPLINK_LOCAL_HOST", "192.168.1.241:8888"),
             host=env.get("CCTV_HOST", "0.0.0.0"),
             port=to_int(env, "CCTV_PORT", 18100),
+            model_backend=env.get("CCTV_MODEL_BACKEND", DEFAULT_MODEL_BACKEND).strip().lower(),
             model_path=model_path,
             model_url=env.get("CCTV_MODEL_URL", DEFAULT_MODEL_URL),
+            rknn_core_mask=env.get("CCTV_RKNN_CORE_MASK", "0_1_2").strip().lower(),
+            rknn_input_format=env.get("CCTV_RKNN_INPUT_FORMAT", "nhwc").strip().lower(),
+            rknn_input_dtype=env.get("CCTV_RKNN_INPUT_DTYPE", "uint8").strip().lower(),
             runtime_dir=runtime_dir,
             snapshot_dir=snapshot_dir,
             evidence_dir=evidence_dir,
@@ -201,9 +210,9 @@ class Settings:
                 env.get("CCTV_SEGMENT_CLASSES", ""),
                 DEFAULT_SEGMENT_CLASSES,
             ),
-            confidence_threshold=to_float(env, "CCTV_CONFIDENCE", 0.45),
+            confidence_threshold=to_float(env, "CCTV_CONFIDENCE", DEFAULT_CONFIDENCE_THRESHOLD),
             nms_threshold=to_float(env, "CCTV_NMS_THRESHOLD", 0.45),
-            object_threshold=to_float(env, "CCTV_OBJECT_THRESHOLD", 0.45),
+            object_threshold=to_float(env, "CCTV_OBJECT_THRESHOLD", DEFAULT_OBJECT_THRESHOLD),
             segment_max_detections=to_int(env, "CCTV_SEGMENT_MAX_DETECTIONS", 12),
             active_detect_interval_ms=to_int(env, "CCTV_ACTIVE_DETECT_INTERVAL_MS", 300),
             idle_detect_interval_ms=to_int(env, "CCTV_IDLE_DETECT_INTERVAL_MS", 1200),
