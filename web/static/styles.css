@@ -262,6 +262,18 @@ h1 {
   margin-top: 10px;
 }
 
+.clip-load-button {
+  margin-top: 10px;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
 .events-panel {
   margin-top: 20px;
 }

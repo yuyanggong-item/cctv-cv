@@ -19,6 +19,8 @@ const motionBoxesValue = document.getElementById("motionBoxesValue");
 const motionCellSizeValue = document.getElementById("motionCellSizeValue");
 
 let pendingToggle = false;
+let lastEventsFingerprint = "";
+const loadedClipIds = new Set();
 
 function fmt(value, digits = 1) {
   return Number(value || 0).toFixed(digits);
@@ -68,8 +70,12 @@ function renderEvents(items) {
       const gallery = images.length
         ? `<div class="evidence-grid">${images.map((path) => `<img src="${path}" alt="Evidence for track ${event.track_id}" />`).join("")}</div>`
         : "";
+      const clipId = `clip-${event.id}`;
+      const clipPoster = images.length ? images[images.length - 1] : "";
       const clip = event.metadata?.clip_path
-        ? `<video controls preload="metadata" src="${event.metadata.clip_path}"></video>`
+        ? loadedClipIds.has(event.id)
+          ? `<video controls preload="metadata" ${clipPoster ? `poster="${clipPoster}"` : ""} src="${event.metadata.clip_path}"></video>`
+          : `<button class="clip-load-button" data-event-id="${event.id}" data-clip-src="${event.metadata.clip_path}" data-poster="${clipPoster}">Load clip</button><div id="${clipId}"></div>`
         : "";
       const nvrUpload = event.metadata?.nvr_upload
         ? `<span>NVR ${event.metadata.nvr_upload.success ? "uploaded" : event.metadata.nvr_upload.message}</span>`
@@ -90,6 +96,29 @@ function renderEvents(items) {
       `;
     })
     .join("");
+}
+
+function eventFingerprint(items) {
+  return items
+    .map((event) => `${event.id}:${event.event_type}:${event.snapshot_path || ""}:${event.metadata?.clip_path || ""}`)
+    .join("|");
+}
+
+function mountClipButton(button) {
+  button.addEventListener("click", () => {
+    const eventId = Number(button.dataset.eventId);
+    const clipSrc = button.dataset.clipSrc;
+    const poster = button.dataset.poster;
+    const video = document.createElement("video");
+    video.controls = true;
+    video.preload = "metadata";
+    if (poster) {
+      video.poster = poster;
+    }
+    video.src = clipSrc;
+    button.replaceWith(video);
+    loadedClipIds.add(eventId);
+  });
 }
 
 async function loadStatus() {
@@ -121,7 +150,14 @@ async function loadStatus() {
 async function loadEvents() {
   const response = await fetch("/api/events?limit=20", { cache: "no-store" });
   const payload = await response.json();
-  renderEvents(payload.items || []);
+  const items = payload.items || [];
+  const fingerprint = eventFingerprint(items);
+  if (fingerprint === lastEventsFingerprint) {
+    return;
+  }
+  lastEventsFingerprint = fingerprint;
+  renderEvents(items);
+  document.querySelectorAll(".clip-load-button").forEach(mountClipButton);
 }
 
 async function refresh() {
@@ -164,4 +200,5 @@ motionToggle.addEventListener("change", (event) => {
 });
 
 refresh();
-setInterval(refresh, 1000);
+setInterval(loadStatus, 1000);
+setInterval(loadEvents, 15000);
